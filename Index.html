@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Motorcycle Work & Pay Tracker</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<style>
+*{box-sizing:border-box;}
+body{
+    font-family:Arial,sans-serif;
+    background:#f4f6f9;
+    margin:0;
+    padding:20px;
+}
+.container{
+    max-width:1000px;
+    margin:auto;
+}
+.card{
+    background:#fff;
+    padding:20px;
+    margin-bottom:20px;
+    border-radius:10px;
+    box-shadow:0 2px 10px rgba(0,0,0,.1);
+}
+h1,h2,h3{
+    margin-top:0;
+}
+input,select,button{
+    width:100%;
+    padding:10px;
+    margin-top:8px;
+    margin-bottom:10px;
+    border:1px solid #ccc;
+    border-radius:6px;
+}
+button{
+    background:#28a745;
+    color:white;
+    border:none;
+    cursor:pointer;
+}
+button:hover{
+    opacity:.9;
+}
+.danger{
+    background:#dc3545;
+}
+.info{
+    background:#007bff;
+}
+.progress{
+    width:100%;
+    background:#ddd;
+    border-radius:30px;
+    overflow:hidden;
+}
+.progress-bar{
+    height:28px;
+    width:0%;
+    background:#28a745;
+    color:white;
+    text-align:center;
+    line-height:28px;
+    transition:.4s;
+}
+.grid{
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(250px,1fr));
+    gap:15px;
+}
+table{
+    width:100%;
+    border-collapse:collapse;
+}
+table th,table td{
+    border:1px solid #ddd;
+    padding:10px;
+    text-align:left;
+}
+table th{
+    background:#f0f0f0;
+}
+.summary{
+    font-size:18px;
+    line-height:1.8;
+}
+</style>
+</head>
+<body>
+
+<div class="container">
+
+<div class="card">
+<h1>Motorcycle Work & Pay Tracker</h1>
+
+<h3>Add New Rider</h3>
+
+<input type="text" id="riderName" placeholder="Rider Name">
+
+<input type="text" id="bikeReg" placeholder="Bike Registration Number">
+
+<input type="number" id="totalAmount" placeholder="Total Amount To Pay">
+
+<button onclick="addRider()">Add Rider</button>
+</div>
+
+<div class="card">
+<h3>Select Rider</h3>
+
+<select id="riderSelect" onchange="loadRider()">
+<option value="">Select Rider</option>
+</select>
+</div>
+
+<div id="dashboard" style="display:none;">
+
+<div class="card">
+<h2 id="displayName"></h2>
+<p><strong>Bike Reg:</strong> <span id="displayBike"></span></p>
+
+<div class="summary">
+Total Amount: GHS <span id="totalDisplay">0</span><br>
+Total Paid: GHS <span id="paidDisplay">0</span><br>
+Remaining Balance: GHS <span id="remainingDisplay">0</span>
+</div>
+
+<div class="progress">
+<div class="progress-bar" id="progressBar">0%</div>
+</div>
+
+</div>
+
+<div class="card">
+<h3>Record Payment</h3>
+
+<input type="number" id="paymentAmount" placeholder="Enter Amount Paid">
+
+<button onclick="addPayment()">Add Payment</button>
+
+</div>
+
+<div class="card">
+
+<div class="grid">
+
+<button class="info" onclick="downloadPDF()">Download PDF Statement</button>
+
+<button class="danger" onclick="resetRider()">Reset Rider Data</button>
+
+</div>
+
+</div>
+
+<div class="card">
+
+<h3>Payment History</h3>
+
+<table>
+
+<thead>
+<tr>
+<th>Week</th>
+<th>Date</th>
+<th>Amount (GHS)</th>
+</tr>
+</thead>
+
+<tbody id="paymentTable">
+</tbody>
+
+</table>
+
+</div>
+
+</div>
+
+</div>
+
+<script>
+
+let riders = JSON.parse(localStorage.getItem("riders")) || [];
+
+function saveData(){
+    localStorage.setItem("riders", JSON.stringify(riders));
+}
+
+function addRider(){
+
+    let riderName = document.getElementById("riderName").value.trim();
+    let bikeReg = document.getElementById("bikeReg").value.trim();
+    let totalAmount = parseFloat(document.getElementById("totalAmount").value);
+
+    if(!riderName || !bikeReg || isNaN(totalAmount)){
+        alert("Please complete all fields.");
+        return;
+    }
+
+    riders.push({
+        id: Date.now(),
+        riderName,
+        bikeReg,
+        totalAmount,
+        payments:[]
+    });
+
+    saveData();
+
+    document.getElementById("riderName").value="";
+    document.getElementById("bikeReg").value="";
+    document.getElementById("totalAmount").value="";
+
+    populateRiders();
+
+    alert("Rider Added Successfully");
+}
+
+function populateRiders(){
+
+    let select = document.getElementById("riderSelect");
+
+    select.innerHTML =
+    '<option value="">Select Rider</option>';
+
+    riders.forEach(rider=>{
+
+        let option = document.createElement("option");
+
+        option.value = rider.id;
+
+        option.textContent =
+        rider.riderName + " (" + rider.bikeReg + ")";
+
+        select.appendChild(option);
+
+    });
+
+}
+
+function loadRider(){
+
+    let id =
+    document.getElementById("riderSelect").value;
+
+    if(!id){
+        document.getElementById("dashboard").style.display="none";
+        return;
+    }
+
+    let rider =
+    riders.find(r=>r.id == id);
+
+    document.getElementById("dashboard").style.display="block";
+
+    document.getElementById("displayName").innerText =
+    rider.riderName;
+
+    document.getElementById("displayBike").innerText =
+    rider.bikeReg;
+
+    updateDashboard(rider);
+
+}
+
+function updateDashboard(rider){
+
+    let totalPaid =
+    rider.payments.reduce((sum,p)=>sum+p.amount,0);
+
+    let remaining =
+    rider.totalAmount - totalPaid;
+
+    if(remaining < 0) remaining = 0;
+
+    let percentage =
+    (totalPaid / rider.totalAmount) * 100;
+
+    if(percentage > 100) percentage = 100;
+
+    document.getElementById("totalDisplay").innerText =
+    rider.totalAmount.toFixed(2);
+
+    document.getElementById("paidDisplay").innerText =
+    totalPaid.toFixed(2);
+
+    document.getElementById("remainingDisplay").innerText =
+    remaining.toFixed(2);
+
+    document.getElementById("progressBar").style.width =
+    percentage + "%";
+
+    document.getElementById("progressBar").innerText =
+    percentage.toFixed(1) + "%";
+
+    let table =
+    document.getElementById("paymentTable");
+
+    table.innerHTML = "";
+
+    rider.payments.forEach(payment=>{
+
+        table.innerHTML += `
+        <tr>
+            <td>${payment.week}</td>
+            <td>${payment.date}</td>
+            <td>${payment.amount.toFixed(2)}</td>
+        </tr>
+        `;
+
+    });
+
+}
+
+function addPayment(){
+
+    let id =
+    document.getElementById("riderSelect").value;
+
+    if(!id) return;
+
+    let rider =
+    riders.find(r=>r.id == id);
+
+    let amount =
+    parseFloat(document.getElementById("paymentAmount").value);
+
+    if(isNaN(amount) || amount <= 0){
+        alert("Enter valid amount");
+        return;
+    }
+
+    rider.payments.push({
+
+        week: rider.payments.length + 1,
+
+        amount: amount,
+
+        date: new Date().toLocaleDateString()
+
+    });
+
+    saveData();
+
+    updateDashboard(rider);
+
+    document.getElementById("paymentAmount").value="";
+
+}
+
+function resetRider(){
+
+    let id =
+    document.getElementById("riderSelect").value;
+
+    if(!id) return;
+
+    if(!confirm("Reset all payment records?"))
+    return;
+
+    let rider =
+    riders.find(r=>r.id == id);
+
+    rider.payments = [];
+
+    saveData();
+
+    updateDashboard(rider);
+
+}
+
+async function downloadPDF(){
+
+    let id =
+    document.getElementById("riderSelect").value;
+
+    if(!id) return;
+
+    let rider =
+    riders.find(r=>r.id == id);
+
+    const { jsPDF } = window.jspdf;
+
+    let doc = new jsPDF();
+
+    let y = 20;
+
+    doc.setFontSize(18);
+    doc.text("Motorcycle Payment Statement", 20, y);
+
+    y += 15;
+
+    doc.setFontSize(12);
+
+    doc.text("Rider: " + rider.riderName,20,y);
+    y+=8;
+
+    doc.text("Bike Reg: " + rider.bikeReg,20,y);
+    y+=8;
+
+    doc.text("Total Amount: GHS " + rider.totalAmount,20,y);
+    y+=15;
+
+    let totalPaid =
+    rider.payments.reduce((sum,p)=>sum+p.amount,0);
+
+    doc.text("Total Paid: GHS " + totalPaid.toFixed(2),20,y);
+    y+=8;
+
+    doc.text("Balance: GHS " +
+    (rider.totalAmount-totalPaid).toFixed(2),20,y);
+
+    y+=15;
+
+    doc.text("Payment History",20,y);
+
+    y+=10;
+
+    rider.payments.forEach(payment=>{
+
+        doc.text(
+        `Week ${payment.week} | ${payment.date} | GHS ${payment.amount.toFixed(2)}`,
+        20,
+        y
+        );
+
+        y+=8;
+
+        if(y>270){
+            doc.addPage();
+            y=20;
+        }
+
+    });
+
+    doc.save(
+    rider.riderName.replace(/\s+/g,"_")
+    + "_Statement.pdf");
+
+}
+
+populateRiders();
+
+</script>
+
+</body>
+  </html>
